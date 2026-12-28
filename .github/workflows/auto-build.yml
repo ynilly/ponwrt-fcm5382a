@@ -1,0 +1,56 @@
+name: Auto Build on Upstream Changes
+
+on:
+  schedule:
+    - cron: '0 18 * * *'   # UTC 18:00 = Beijing 02:00 next day
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: write
+
+jobs:
+  check-upstream:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check upstream commits and trigger release.yml
+        env:
+          GH_TOKEN: ${{ secrets.AUTO_BUILD_TOKEN || secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+
+          up_fcm=$(curl -fsSL --retry 3 https://api.github.com/repos/destan19/ponwrt-fcm/commits/ponwrt26.10 | jq -r '.sha // empty')
+          up_istore=$(curl -fsSL --retry 3 https://api.github.com/repos/istoreos/istore/commits/main | jq -r '.sha // empty')
+
+          if [ -z "$up_fcm" ] || [ -z "$up_istore" ]; then
+            echo "::error::Failed to fetch upstream SHA"
+            exit 1
+          fi
+
+          cur="${up_fcm}:${up_istore}"
+          last=""
+          [ -f .upstream-sha ] && last=$(cat .upstream-sha)
+
+          if [ "$last" = "$cur" ]; then
+            echo "No upstream change, skip build. ($cur)"
+            exit 0
+          fi
+
+          echo "$cur" > .upstream-sha
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add .upstream-sha
+          git commit -m "chore: record upstream sha $cur" || true
+          git push
+
+          if [ -z "$last" ]; then
+            echo "Baseline recorded, skip initial build. ($cur)"
+            exit 0
+          fi
+
+          tag="auto-$(date -u +%Y%m%d-%H%M)"
+          gh workflow run release.yml --ref ponwrt26.10 \
+            -f tag="$tag" -f prerelease=true
+          echo "Triggered release.yml with tag $tag (upstream $cur)"

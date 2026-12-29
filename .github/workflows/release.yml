@@ -70,6 +70,17 @@ jobs:
           ./scripts/feeds update -a
           ./scripts/feeds install -a
 
+          # PonWrt PON userspace packages need rust/host and
+          # feeds/packages/lang/rust/rust-package.mk, which are no longer in
+          # the packages feed master branch; restore only lang/rust from 25.12.
+          git clone --depth 1 --branch openwrt-25.12 \
+            https://github.com/immortalwrt/packages.git /tmp/rust-packages
+          mkdir -p feeds/packages/lang
+          cp -a /tmp/rust-packages/lang/rust feeds/packages/lang/rust
+          rm -rf /tmp/rust-packages
+          ./scripts/feeds update -i packages
+          ./scripts/feeds install -a
+
       - name: Load repository signing key
         env:
           PONWRT_APK_PRIVATE_KEY: ${{ secrets.PONWRT_APK_PRIVATE_KEY }}
